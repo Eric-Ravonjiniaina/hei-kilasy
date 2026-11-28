@@ -1,0 +1,46 @@
+### Serveur attendu : http://localhost:8080
+### Échéance de l'exercice 1 : 2026-11-10
+### Soumission choisie : id 2, remise le 2026-11-11 à 02:00, note brute 16
+### Retard attendu : 1 jour entamé, note pénalisée attendue : 14.40
+
+### 1. Correction de la soumission 2
+PUT http://localhost:8080/submissions/2/grade
+Content-Type: application/json
+
+{
+  "points": 16,
+  "feedback": "Test manuel de la pénalité de retard"
+}
+
+### Résultat attendu : grade = 14.40 et late = true
+
+
+### 2. Consultation de la même soumission corrigée
+GET http://localhost:8080/submissions/2
+
+### Résultat attendu : grade = 14.40
+
+
+### 3. Relevé de l'étudiant 2
+GET http://localhost:8080/students/2/transcript
+
+### Résultat attendu pour l'exercice « Tri à bulles » : grade = 14.40
+
+
+### 4. Export CSV
+GET http://localhost:8080/exports/grades.csv
+
+### Résultat attendu pour Étudiant 2 et « Tri à bulles » : 14,40
+
+
+### 5. Cas limite avec 8 jours de retard
+### Soumission 4 : remise le 2026-11-18, note brute 16
+PUT http://localhost:8080/submissions/4/grade
+Content-Type: application/json
+
+{
+  "points": 16,
+  "feedback": "Test manuel du plafond de pénalité"
+}
+
+### Résultat attendu : grade = 8.00 (plafond 50 %)

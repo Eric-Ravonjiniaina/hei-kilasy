@@ -1,7 +1,9 @@
 package hei.school;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -28,6 +30,22 @@ public class SubmissionController {
 
     @Autowired
     private JavaMailSender mailSender;
+
+    private static BigDecimal notePenalisee(BigDecimal noteBrute, LocalDateTime dateRemise, LocalDateTime dateEcheance) {
+        if (!dateRemise.isAfter(dateEcheance)) {
+            return noteBrute.setScale(2, RoundingMode.HALF_UP);
+        }
+        Duration retard = Duration.between(dateEcheance, dateRemise);
+        long secondes = retard.getSeconds();
+        if (retard.getNano() > 0) {
+            secondes++;
+        }
+        long jours = (secondes + 86_399L) / 86_400L;
+        BigDecimal penalite = new BigDecimal("10").multiply(BigDecimal.valueOf(jours));
+        penalite = penalite.min(new BigDecimal("50"));
+        return noteBrute.multiply(new BigDecimal("100").subtract(penalite))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
 
     @PostMapping("/exercises/{id}/submissions")
     public ResponseEntity<?> submit(@PathVariable long id, @RequestBody Map<String, Object> body) {
@@ -96,10 +114,12 @@ public class SubmissionController {
         result.put("submittedAt", submittedAt);
         result.put("late", submittedAt.toLocalDate().isAfter(deadline));
         if (row.get("raw_points") != null) {
-            double raw = ((BigDecimal) row.get("raw_points")).doubleValue();
-            double max = ((BigDecimal) row.get("max_points")).doubleValue();
+            BigDecimal raw = (BigDecimal) row.get("raw_points");
+            BigDecimal max = (BigDecimal) row.get("max_points");
+            BigDecimal gradeBrut = raw.multiply(new BigDecimal("20"))
+                    .divide(max, 10, RoundingMode.HALF_UP);
             result.put("rawPoints", raw);
-            result.put("grade", Math.round(raw / max * 20 * 10) / 10.0);
+            result.put("grade", notePenalisee(gradeBrut, submittedAt, deadline.atTime(23, 59, 59, 999999999)));
             result.put("feedback", row.get("feedback"));
         }
         return ResponseEntity.ok(result);
@@ -110,7 +130,7 @@ public class SubmissionController {
         if (body.get("points") == null) {
             return ResponseEntity.badRequest().body(Map.of("error", "points est obligatoire"));
         }
-        double points = ((Number) body.get("points")).doubleValue();
+        BigDecimal points = new BigDecimal(body.get("points").toString());
         String feedback = (String) body.get("feedback");
 
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -122,8 +142,8 @@ public class SubmissionController {
             return ResponseEntity.status(404).body(Map.of("error", "Soumission introuvable"));
         }
         Map<String, Object> row = rows.get(0);
-        double max = ((BigDecimal) row.get("max_points")).doubleValue();
-        if (points < 0 || points > max) {
+        BigDecimal max = (BigDecimal) row.get("max_points");
+        if (points.compareTo(BigDecimal.ZERO) < 0 || points.compareTo(max) > 0) {
             return ResponseEntity.badRequest().body(Map.of("error", "Les points doivent être entre 0 et " + max));
         }
 
@@ -131,11 +151,13 @@ public class SubmissionController {
                 points, feedback, id);
 
         // grade out of 20
-        double grade = Math.round(points / max * 20 * 10) / 10.0;
+        BigDecimal gradeBrut = points.multiply(new BigDecimal("20"))
+                .divide(max, 10, RoundingMode.HALF_UP);
 
         LocalDate deadline = ((java.sql.Date) row.get("deadline")).toLocalDate();
         LocalDateTime submittedAt = ((Timestamp) row.get("submitted_at")).toLocalDateTime();
         boolean late = submittedAt.toLocalDate().isAfter(deadline);
+        BigDecimal grade = notePenalisee(gradeBrut, submittedAt, deadline.atTime(23, 59, 59, 999999999));
 
         // notify the student by email
         String fullName = (String) row.get("full_name");

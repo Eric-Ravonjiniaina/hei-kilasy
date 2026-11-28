@@ -1,6 +1,11 @@
 package hei.school;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -19,6 +24,22 @@ public class CsvExport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    private static BigDecimal notePenalisee(BigDecimal noteBrute, LocalDateTime dateRemise, LocalDateTime dateEcheance) {
+        if (!dateRemise.isAfter(dateEcheance)) {
+            return noteBrute.setScale(2, RoundingMode.HALF_UP);
+        }
+        Duration retard = Duration.between(dateEcheance, dateRemise);
+        long secondes = retard.getSeconds();
+        if (retard.getNano() > 0) {
+            secondes++;
+        }
+        long jours = (secondes + 86_399L) / 86_400L;
+        BigDecimal penalite = new BigDecimal("10").multiply(BigDecimal.valueOf(jours));
+        penalite = penalite.min(new BigDecimal("50"));
+        return noteBrute.multiply(new BigDecimal("100").subtract(penalite))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
     @GetMapping("/exports/grades.csv")
     public ResponseEntity<String> export() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
@@ -32,10 +53,14 @@ public class CsvExport {
         for (Map<String, Object> row : rows) {
             String note = "";
             if (row.get("raw_points") != null) {
-                double n = ((BigDecimal) row.get("raw_points")).doubleValue()
-                        / ((BigDecimal) row.get("max_points")).doubleValue() * 20;
-                n = Math.floor(n * 10) / 10;
-                note = String.valueOf(n).replace('.', ',');
+                BigDecimal raw = (BigDecimal) row.get("raw_points");
+                BigDecimal max = (BigDecimal) row.get("max_points");
+                BigDecimal gradeBrute = raw.multiply(new BigDecimal("20")).divide(max, 10, RoundingMode.HALF_UP);
+                LocalDate deadline = ((java.sql.Date) row.get("deadline")).toLocalDate();
+                LocalDateTime submittedAt = ((Timestamp) row.get("submitted_at")).toLocalDateTime();
+                BigDecimal grade = notePenalisee(
+                        gradeBrute, submittedAt, deadline.atTime(23, 59, 59, 999999999));
+                note = grade.toPlainString().replace('.', ',');
             }
             csv.append(row.get("reference")).append(';')
                     .append(row.get("full_name")).append(';')

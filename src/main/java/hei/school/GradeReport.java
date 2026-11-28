@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -23,6 +24,22 @@ public class GradeReport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    private static BigDecimal notePenalisee(BigDecimal noteBrute, LocalDateTime dateRemise, LocalDateTime dateEcheance) {
+        if (!dateRemise.isAfter(dateEcheance)) {
+            return noteBrute.setScale(2, RoundingMode.HALF_UP);
+        }
+        Duration retard = Duration.between(dateEcheance, dateRemise);
+        long secondes = retard.getSeconds();
+        if (retard.getNano() > 0) {
+            secondes++;
+        }
+        long jours = (secondes + 86_399L) / 86_400L;
+        BigDecimal penalite = new BigDecimal("10").multiply(BigDecimal.valueOf(jours));
+        penalite = penalite.min(new BigDecimal("50"));
+        return noteBrute.multiply(new BigDecimal("100").subtract(penalite))
+                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
 
     public Map<String, Object> build(long studentId) {
         List<Map<String, Object>> students = jdbcTemplate.queryForList("SELECT * FROM student WHERE id = ?", studentId);
@@ -63,7 +80,9 @@ public class GradeReport {
                 } else {
                     BigDecimal raw = (BigDecimal) row.get("raw_points");
                     BigDecimal max = (BigDecimal) row.get("max_points");
-                    BigDecimal grade = raw.multiply(new BigDecimal("20")).divide(max, 1, RoundingMode.HALF_UP);
+                    BigDecimal gradeBrute = raw.multiply(new BigDecimal("20")).divide(max, 10, RoundingMode.HALF_UP);
+                    BigDecimal grade = notePenalisee(
+                            gradeBrute, submittedAt, deadline.atTime(23, 59, 59, 999999999));
                     line.put("status", "CORRIGÉ");
                     line.put("grade", grade);
                     line.put("feedback", row.get("feedback"));
