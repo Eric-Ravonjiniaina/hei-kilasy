@@ -31,6 +31,9 @@ public class SubmissionController {
     @Autowired
     private JavaMailSender mailSender;
 
+    @Autowired
+    private SmsSender smsSender;
+
     private static BigDecimal notePenalisee(BigDecimal noteBrute, LocalDateTime dateRemise, LocalDateTime dateEcheance) {
         if (!dateRemise.isAfter(dateEcheance)) {
             return noteBrute.setScale(2, RoundingMode.HALF_UP);
@@ -176,6 +179,12 @@ public class SubmissionController {
         message.setText(text);
         mailSender.send(message);
         System.out.println("Email de note envoyé à " + row.get("email"));
+
+        try {
+            smsSender.send((String) row.get("phone"), title, grade);
+        } catch (Exception e) {
+            System.err.println("Erreur lors de l'envoi du SMS : " + e.getMessage());
+        }
 
         Map<String, Object> result = new HashMap<>();
         result.put("id", id);
